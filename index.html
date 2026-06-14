@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>捉烏蠅 4人版</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div id="app">
+
+    <!-- Start Screen -->
+    <div id="start-screen">
+      <h1>捉烏蠅</h1>
+      <p class="subtitle">1 位玩家 vs 3 個 AI</p>
+      <button id="rename-toggle-btn" class="secondary-btn">改 AI 名</button>
+      <button id="rules-btn" class="secondary-btn">玩法</button>
+      <div id="name-editor" class="hidden">
+        <label>AI 1 <input id="ai-name-1" maxlength="12" value="AI 1"></label>
+        <label>AI 2 <input id="ai-name-2" maxlength="12" value="AI 2"></label>
+        <label>AI 3 <input id="ai-name-3" maxlength="12" value="AI 3"></label>
+      </div>
+      <button id="start-btn">開始遊戲</button>
+    </div>
+
+    <!-- Game Screen -->
+    <div id="game-screen" class="hidden">
+
+      <!-- Top bar -->
+      <div id="top-bar">
+        <div id="direction-indicator" title="出牌方向">↻</div>
+        <div id="deck-count">牌組：<span id="deck-num">0</span> 張</div>
+        <div id="match-progress">Match 1/5</div>
+        <div class="top-actions">
+          <button id="game-rules-btn">玩法</button>
+          <button id="game-rename-btn">改名</button>
+          <button id="menu-restart-btn">↺ 重新開始</button>
+        </div>
+      </div>
+
+      <div id="score-board"></div>
+
+      <!-- 3 AI players -->
+      <div id="ai-area">
+        <div class="ai-player" id="ai-0">
+          <div class="ai-header">
+            <span class="ai-name">🤖 AI 1</span>
+            <span class="ai-card-count">7</span>
+          </div>
+          <div class="ai-hand"></div>
+        </div>
+        <div class="ai-player" id="ai-1">
+          <div class="ai-header">
+            <span class="ai-name">🤖 AI 2</span>
+            <span class="ai-card-count">7</span>
+          </div>
+          <div class="ai-hand"></div>
+        </div>
+        <div class="ai-player" id="ai-2">
+          <div class="ai-header">
+            <span class="ai-name">🤖 AI 3</span>
+            <span class="ai-card-count">7</span>
+          </div>
+          <div class="ai-hand"></div>
+        </div>
+      </div>
+
+      <!-- Middle -->
+      <div id="middle-area">
+        <div id="piles">
+          <div class="pile-wrap">
+            <div id="draw-pile">
+              <div class="card card-back">
+                <span>FLY</span>
+                <span id="draw-pile-count">0</span>
+              </div>
+            </div>
+            <div class="pile-label">摸牌堆</div>
+          </div>
+          <div class="pile-wrap">
+            <div id="discard-pile"></div>
+            <div class="pile-label">棄牌堆</div>
+          </div>
+        </div>
+        <div id="game-info">
+          <div class="info-label">目前花色</div>
+          <div id="current-color-display"></div>
+          <div id="turn-indicator"></div>
+          <div id="ai-thinking" class="hidden">思考中…</div>
+          <div id="event-log" aria-live="polite"></div>
+        </div>
+      </div>
+
+      <!-- Message -->
+      <div id="message-bar" class="hidden"></div>
+
+      <!-- Player -->
+      <div id="player-area">
+        <div id="player-label">👤 你的手牌 <span id="player-count"></span></div>
+        <div id="player-hand"></div>
+        <div id="action-buttons">
+          <button id="draw-btn">📥 摸牌</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Color Picker Modal -->
+    <div id="color-modal" class="hidden">
+      <div id="color-picker">
+        <p>選擇花色</p>
+        <div class="color-options">
+          <button class="color-btn" data-color="spade">♠ Spade</button>
+          <button class="color-btn" data-color="diamond">♦ Diamond</button>
+          <button class="color-btn" data-color="heart">♥ Heart</button>
+          <button class="color-btn" data-color="club">♣ Club</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Win Screen -->
+    <div id="win-screen" class="hidden">
+      <div id="win-box">
+        <h2 id="win-message"></h2>
+        <div id="win-details" class="win-details"></div>
+        <button id="restart-btn">再玩一次</button>
+        <button id="back-btn">回主選單</button>
+      </div>
+    </div>
+
+    <!-- Rules Modal -->
+    <div id="rules-modal" class="hidden">
+      <div id="rules-box">
+        <button id="rules-close-btn" aria-label="關閉玩法">×</button>
+        <h2>玩法速讀</h2>
+        <div class="rules-hook">
+          <strong>核心挑戰：記牌、防出沖、逼爆煲。</strong>
+          <span>4條是最大反殺，爆煲是主要攻防壓力；想贏不只要出牌，更要記住哪些點數還未出。</span>
+        </div>
+        <div class="rules-visual">
+          <div class="rule-panel rule-panel-priority">
+            <div class="rule-copy">
+              <h3>1. 4條：最高風險反殺</h3>
+              <p>若對手手牌 6 張或以下，暗藏 3 張同點；你打出第 4 張就會 4條出沖。自摸第 4 張則是自摸4條。</p>
+            </div>
+            <div class="rule-diagram four-kind-row" aria-label="4條圖解">
+              <div class="hidden-hand">
+                <div class="mini-card spade">9<br>♠</div>
+                <div class="mini-card heart">9<br>♥</div>
+                <div class="mini-card club">9<br>♣</div>
+                <small>對手暗藏三張</small>
+              </div>
+              <div class="rule-arrow">←</div>
+              <div class="mini-card diamond danger">9<br>♦</div>
+              <strong>x4 罰分</strong>
+            </div>
+          </div>
+          <div class="rule-panel rule-panel-priority">
+            <div class="rule-copy">
+              <h3>2. 爆煲：攻守壓力</h3>
+              <p>手牌到 9 張又沒有牌可出，直接爆煲退場並罰 -10。用 2 / 7 逼人摸牌，也要避免自己被逼到爆。</p>
+            </div>
+            <div class="rule-diagram bust-row" aria-label="爆煲圖解">
+              <div class="mini-stack">9張</div>
+              <div class="rule-arrow">+</div>
+              <span>無牌可出</span>
+              <div class="rule-arrow">→</div>
+              <strong>-10 退場</strong>
+            </div>
+          </div>
+          <div class="rule-panel">
+            <div class="rule-copy">
+              <h3>3. 出沖：記憶陷阱</h3>
+              <p>別人打中你手上的同點、手牌總和，或第 4 張同點，就是出沖。</p>
+            </div>
+            <div class="rule-diagram chong-row" aria-label="出沖圖解">
+              <div class="hand-mini">
+                <div class="mini-card club">5<br>♣</div>
+                <small>只剩一張</small>
+              </div>
+              <div class="rule-arrow">←</div>
+              <div class="mini-card heart danger">5<br>♥</div>
+              <strong>出沖</strong>
+            </div>
+          </div>
+          <div class="rule-panel">
+            <div class="rule-copy">
+              <h3>4. 跟牌與功能牌</h3>
+              <p>跟花色或點數；8 可轉款。2、7、8、J、Q 是功能牌；K 是普通牌。</p>
+            </div>
+            <div class="rule-diagram effect-row" aria-label="功能牌圖解">
+              <div class="mini-card spade">2<br>♠</div><span>+2</span>
+              <div class="mini-card club">7<br>♣</div><span>全員+2</span>
+              <div class="mini-card diamond special">8<br>♦</div><span>轉款</span>
+              <div class="mini-card heart">J<br>♥</div><span>↺</span>
+              <div class="mini-card diamond">Q<br>♦</div><span>停</span>
+            </div>
+          </div>
+        </div>
+        <div class="rules-grid">
+          <section>
+            <h3>怎樣出牌</h3>
+            <p>同花色、同點數，或任何時候出 8 轉款。摸牌後不能即刻出牌。</p>
+          </section>
+          <section>
+            <h3>功能牌</h3>
+            <p>2 罰下家 2 張；7 罰其他人 2 張並可再出；8 轉款；J 反向；Q 暫停下家。</p>
+          </section>
+          <section>
+            <h3>勝利</h3>
+            <p>可順勢出完、自摸、出沖、4條出沖、自摸4條。4條條件是手牌 6 張或以下。</p>
+          </section>
+          <section>
+            <h3>分數</h3>
+            <p>輸家記負分，贏家取得所有輸家負分總和。9 張無牌可出會爆煲，本局先記 -10。</p>
+          </section>
+        </div>
+      </div>
+    </div>
+
+  </div>
+  <script src="game.js?v=13"></script>
+</body>
+</html>
