@@ -23,8 +23,53 @@ const FOUR_KIND_MAX_HAND_SIZE = 6;
 const BUST_SCORE = -10;
 const MATCH_ROUNDS = 5;
 const PLAYER_IDX = 0; // human is always index 0
-const DEFAULT_PLAYER_NAMES = ['你', 'AI 1', 'AI 2', 'AI 3'];
+const CHIP_RATE_OPTIONS = [5, 10, 25, 50];
+const DEFAULT_PLAYER_NAMES = ['你', 'Andy', 'Edwin', 'Jason'];
+const AVATAR_OPTIONS = [
+  { id: 'cha-chan', label: '茶記仔' },
+  { id: 'neon', label: '霓虹妹' },
+  { id: 'cap', label: '鴨舌帽' },
+  { id: 'glasses', label: '眼鏡王' },
+  { id: 'lucky', label: '發財仔' },
+  { id: 'cat', label: '貓耳' },
+  { id: 'star', label: '星星眼' },
+  { id: 'boss', label: '小老闆' },
+  { id: 'duck', label: '膠鴨' },
+  { id: 'hero', label: '飛牌俠' },
+];
+const AI_PERSONALITIES = {
+  1: '保守型',
+  2: '進攻型',
+  3: '記牌型',
+};
 let playerNames = [...DEFAULT_PLAYER_NAMES];
+const TUTORIAL_TIPS = [
+  {
+    id: 'match-goal',
+    title: '5局 Match 目標',
+    body: '這是 5 局累計籌碼。別只看眼前能否出完；防出沖、避免爆煲，通常比快一手更值錢。',
+  },
+  {
+    id: 'follow-basics',
+    title: '基本跟牌',
+    body: '先看桌面花色和點數，再想出牌後會不會把下家送進低手牌或高壓狀態。沒有合適選擇才摸牌。',
+  },
+  {
+    id: 'four-kind-memory',
+    title: '4條記牌',
+    body: '每個點數全副只有 4 張。某點數已見得少、對手手牌又變薄時，打同點前先想是否可能補成第 4 張。',
+  },
+  {
+    id: 'bust-pressure',
+    title: '爆煲攻防',
+    body: '7 至 8 張是危險區。2 和 7 可以推高別人的手牌，也要預留退路，避免自己之後被迫摸到 9 張。',
+  },
+  {
+    id: 'function-cards',
+    title: '功能牌用途',
+    body: '2/7 壓牌量，8 改花色，J 改方向，Q 跳過下家。把它們當節奏工具，不是有就必須出。',
+  },
+];
 
 // ── State ──
 let deck        = [];
@@ -38,15 +83,27 @@ let pendingSuitChoice = null;
 let turnLocked = false;
 let scoreHistory = DEFAULT_PLAYER_NAMES.map(() => []);
 let pendingRoundScores = DEFAULT_PLAYER_NAMES.map(() => 0);
+let chipRate = 10;
+let audioCtx = null;
+let playerAvatarIdx = 0;
 let roundToken = 0;
 const activeTimeouts = new Set();
 let eventLog = [];
 let matchComplete = false;
+let tutorialState = {
+  active: false,
+  dismissed: false,
+  currentId: null,
+  queue: [],
+  shownIds: new Set(),
+};
+let tutorialTimer;
 
 function nextRoundToken() {
   roundToken++;
   clearRoundTimeouts();
   clearTimeout(msgTimer);
+  clearTimeout(tutorialTimer);
   return roundToken;
 }
 
@@ -95,10 +152,64 @@ function drawCard() {
 function applyPlayerNamesFromInputs() {
   playerNames = [
     '你',
-    document.getElementById('ai-name-1')?.value.trim() || 'AI 1',
-    document.getElementById('ai-name-2')?.value.trim() || 'AI 2',
-    document.getElementById('ai-name-3')?.value.trim() || 'AI 3',
+    document.getElementById('ai-name-1')?.value.trim() || 'Andy',
+    document.getElementById('ai-name-2')?.value.trim() || 'Edwin',
+    document.getElementById('ai-name-3')?.value.trim() || 'Jason',
   ];
+}
+
+function applyChipRateFromInput() {
+  const selected = Number(document.getElementById('chip-rate')?.value);
+  chipRate = CHIP_RATE_OPTIONS.includes(selected) ? selected : 10;
+}
+
+function avatarIndexForPlayer(idx) {
+  if (idx === PLAYER_IDX) return playerAvatarIdx;
+  return idx % AVATAR_OPTIONS.length;
+}
+
+function avatarHtml(playerIdx, extraClass = '') {
+  const avatarIdx = avatarIndexForPlayer(playerIdx);
+  const option = AVATAR_OPTIONS[avatarIdx] || AVATAR_OPTIONS[0];
+  return `
+    <span class="avatar portrait avatar-${avatarIdx + 1} ${extraClass}" title="${escapeHtml(option.label)}" aria-label="${escapeHtml(option.label)}">
+      <span class="portrait-hair"></span>
+      <span class="portrait-face">
+        <span class="portrait-eye portrait-eye-left"></span>
+        <span class="portrait-eye portrait-eye-right"></span>
+        <span class="portrait-nose"></span>
+        <span class="portrait-mouth"></span>
+      </span>
+      <span class="portrait-extra"></span>
+    </span>
+  `;
+}
+
+function renderAvatarPicker() {
+  const picker = document.getElementById('avatar-picker');
+  if (!picker) return;
+  picker.innerHTML = `
+    <div class="avatar-picker-title">玩家人像，先選 1 款</div>
+    <div class="avatar-options">
+      ${AVATAR_OPTIONS.map((option, idx) => `
+        <button
+          type="button"
+          class="avatar-choice ${idx === playerAvatarIdx ? 'selected' : ''}"
+          data-avatar-idx="${idx}"
+          aria-label="${escapeHtml(option.label)}"
+        >
+          ${avatarHtml(idx + 10, 'avatar-choice-face')}
+          <span>${escapeHtml(option.label)}</span>
+        </button>
+      `).join('')}
+    </div>
+  `;
+}
+
+function chooseAvatar(idx) {
+  playerAvatarIdx = Math.max(0, Math.min(AVATAR_OPTIONS.length - 1, idx));
+  renderAvatarPicker();
+  if (players.length) render();
 }
 
 function renameAiPlayers() {
@@ -121,6 +232,8 @@ function renameAiPlayers() {
 }
 
 function startNewMatch() {
+  applyChipRateFromInput();
+  playSfx('start');
   scoreHistory = DEFAULT_PLAYER_NAMES.map(() => []);
   matchComplete = false;
   startGame();
@@ -129,6 +242,7 @@ function startNewMatch() {
 function startGame() {
   nextRoundToken();
   applyPlayerNamesFromInputs();
+  resetTutorialForRound();
   deck = shuffle(buildDeck());
   discardPile = [];
   eventLog = [];
@@ -165,6 +279,75 @@ function startGame() {
 
   render();
   showMessage('遊戲開始！你先出牌');
+  queueOpeningTutorialTips();
+}
+
+function resetTutorialForRound() {
+  tutorialState = {
+    active: roundsPlayed() === 0,
+    dismissed: false,
+    currentId: null,
+    queue: [],
+    shownIds: new Set(),
+  };
+  renderTutorialTip();
+}
+
+function queueOpeningTutorialTips() {
+  if (!tutorialState.active) return;
+  TUTORIAL_TIPS.forEach(tip => queueTutorialTip(tip.id));
+}
+
+function queueTutorialTip(id) {
+  if (!tutorialState.active || tutorialState.dismissed) return;
+  if (tutorialState.shownIds.has(id) || tutorialState.queue.includes(id)) return;
+  tutorialState.queue.push(id);
+  tutorialState.shownIds.add(id);
+  renderTutorialTip();
+}
+
+function showNextTutorialTip() {
+  clearTimeout(tutorialTimer);
+  tutorialState.currentId = tutorialState.queue.shift() ?? null;
+  renderTutorialTip();
+}
+
+function dismissTutorialForRound() {
+  clearTimeout(tutorialTimer);
+  tutorialState.dismissed = true;
+  tutorialState.currentId = null;
+  tutorialState.queue = [];
+  renderTutorialTip();
+}
+
+function renderTutorialTip() {
+  const el = document.getElementById('tutorial-tip');
+  if (!el) return;
+
+  if (!tutorialState.active || tutorialState.dismissed) {
+    el.classList.add('hidden');
+    return;
+  }
+
+  if (!tutorialState.currentId && tutorialState.queue.length) {
+    tutorialState.currentId = tutorialState.queue.shift();
+  }
+
+  const tip = TUTORIAL_TIPS.find(item => item.id === tutorialState.currentId);
+  if (!tip) {
+    el.classList.add('hidden');
+    return;
+  }
+
+  document.getElementById('tutorial-tip-title').textContent = tip.title;
+  document.getElementById('tutorial-tip-body').textContent = tip.body;
+  document.getElementById('tutorial-next-btn').classList.toggle('hidden', tutorialState.queue.length === 0);
+  el.classList.remove('hidden');
+
+  clearTimeout(tutorialTimer);
+  if (tutorialState.queue.length > 0) {
+    tutorialTimer = setTimeout(showNextTutorialTip, 6500);
+  }
 }
 
 // ── Helpers ──
@@ -198,6 +381,7 @@ function playCard(hand, card) {
   card._dx  = (Math.random() * 56 - 28).toFixed(1);  // ±28 px
   card._dy  = (Math.random() * 36 - 18).toFixed(1);  // ±18 px
   discardPile.push(card);
+  playSfx('play');
 }
 
 // Returns the number of turns to advance (1 = normal, 2 = skip next, stay at same after advance)
@@ -252,6 +436,7 @@ function drawCardForPlayer(playerIdx) {
   const card = drawCard();
   if (!card) return null;
   player.hand.push(card);
+  playSfx('draw');
   return card;
 }
 
@@ -283,7 +468,7 @@ function checkBust(playerIdx, reason = '') {
     pendingSuitChoice = null;
     document.getElementById('color-modal').classList.add('hidden');
   }
-  showMessage(`${player.name} 爆煲退出，本局 ${BUST_SCORE} 分${reason ? `（${reason}）` : ''}`, 'error');
+  showMessage(`${player.name} 爆煲退出，本局 ${chipText(BUST_SCORE)}${reason ? `（${reason}）` : ''}`, 'error');
   showImpact('爆煲 -10', 'danger');
   render();
 
@@ -320,6 +505,7 @@ function onPlayerPlayCard(card) {
 function onPlayerDraw() {
   if (!isHumanTurn() || !gameActive || turnLocked) return;
   speakCantonese('摸牌');
+  playSfx('draw-call');
   if (checkBust(PLAYER_IDX, '摸牌前')) {
     if (gameActive) finishTurnAfterDelay(nextIdx(PLAYER_IDX));
     return;
@@ -347,6 +533,40 @@ function onPlayerDraw() {
     showMessage(`摸到「${cardLabel(card)}」，換下一位`);
     finishTurnAfterDelay(nextIdx(PLAYER_IDX));
   }
+}
+
+function onPlayerConcede() {
+  if (!isHumanTurn() || !gameActive || turnLocked) return;
+  const player = players[PLAYER_IDX];
+  if (player.hand.length < MAX_HAND_SIZE) {
+    showMessage('未到 9 張，暫時未能棄牌認輸', 'error');
+    return;
+  }
+
+  const winnerIdx = chooseConcedeWinner();
+  const scores = DEFAULT_PLAYER_NAMES.map(() => 0);
+  scores[PLAYER_IDX] = BUST_SCORE;
+  const handReveal = revealedHandHtml(PLAYER_IDX, '棄牌認輸時你的手牌');
+
+  finishRound({
+    winnerIdx,
+    title: `${player.name} 棄牌認輸`,
+    detail:
+      `${player.name} 手上已有 ${MAX_HAND_SIZE} 張，選擇棄牌認輸避開出沖。\n\n` +
+      `${players[winnerIdx].name} 以剩餘玩家中最少手牌勝出，${player.name} 本局扣 ${chipText(BUST_SCORE)}。`,
+    revealHtml: `${handReveal}${revealedHandHtml(winnerIdx, '本局贏家手牌')}`,
+    scores,
+  });
+  showImpact('棄牌認輸', 'danger');
+}
+
+function chooseConcedeWinner() {
+  const candidates = players
+    .map((player, idx) => ({ idx, player }))
+    .filter(({ idx, player }) => idx !== PLAYER_IDX && player.active);
+  if (!candidates.length) return PLAYER_IDX;
+  candidates.sort((a, b) => a.player.hand.length - b.player.hand.length || a.idx - b.idx);
+  return candidates[0].idx;
 }
 
 function onColorPick(color) {
@@ -414,15 +634,7 @@ function doAiTurn(expectedIdx = currentIdx, token = roundToken) {
 
   const p = players[expectedIdx];
   const playable = p.hand.filter(canPlay);
-  const specials = playable.filter(c => FUNCTION_RANKS.includes(c.value) && c.value !== '8');
-  const wilds    = playable.filter(c => c.value === '8');
-  const normals  = playable.filter(c => !FUNCTION_RANKS.includes(c.value));
-
-  let chosen = null;
-  if (specials.length && Math.random() > 0.35) chosen = specials[Math.floor(Math.random()*specials.length)];
-  else if (normals.length) chosen = normals[Math.floor(Math.random()*normals.length)];
-  else if (specials.length) chosen = specials[0];
-  else if (wilds.length)    chosen = wilds[0];
+  const chosen = chooseAiCard(expectedIdx, playable);
 
   if (!chosen) {
     const previousSingleCard = p.hand.length === 1 ? p.hand[0] : null;
@@ -474,6 +686,92 @@ function doAiTurn(expectedIdx = currentIdx, token = roundToken) {
   currentColor = chosen.color;
   showMessage(`${p.name} 出了 ${cardLabel(chosen)}`);
   afterPlay(expectedIdx, chosen);
+}
+
+function chooseAiCard(aiIdx, playable) {
+  if (!playable.length) return null;
+  const personality = AI_PERSONALITIES[aiIdx] ?? '普通型';
+  const discardCounts = publicDiscardRankCounts();
+  const scored = playable.map((card, order) => {
+    const isSpecial = FUNCTION_RANKS.includes(card.value) && card.value !== '8';
+    const isWild = card.value === '8';
+    const isNormal = !FUNCTION_RANKS.includes(card.value);
+    const risk = aiCardRisk(aiIdx, card, discardCounts);
+    let score = Math.random() * 0.25 - order * 0.001;
+
+    if (personality === '保守型') {
+      score += isNormal ? 18 : 0;
+      score += isSpecial ? -8 : 0;
+      score += isWild ? -12 : 0;
+      score -= risk * 4;
+    } else if (personality === '進攻型') {
+      score += isNormal ? 3 : 0;
+      score += isWild ? 1 : 0;
+      score += aiPressureScore(aiIdx, card) * 2;
+      score -= risk * 0.75;
+    } else if (personality === '記牌型') {
+      score += isNormal ? 7 : 0;
+      score += isSpecial ? 2 : 0;
+      score += isWild ? -4 : 0;
+      score += (discardCounts[card.value] || 0) > 0 ? 8 : 0;
+      score -= risk * 5;
+    } else {
+      score += isSpecial ? 4 : 0;
+      score += isNormal ? 3 : 0;
+      score -= risk;
+    }
+
+    return { card, score };
+  });
+
+  scored.sort((a, b) => b.score - a.score);
+  return scored[0]?.card || null;
+}
+
+function publicDiscardRankCounts() {
+  return discardPile.reduce((counts, card) => {
+    counts[card.value] = (counts[card.value] || 0) + 1;
+    return counts;
+  }, {});
+}
+
+function aiOpponentHandCounts(aiIdx) {
+  return players
+    .map((player, idx) => ({ idx, count: player.hand.length, active: player.active }))
+    .filter(({ idx, active }) => idx !== aiIdx && active);
+}
+
+function aiCardRisk(aiIdx, card, discardCounts = publicDiscardRankCounts()) {
+  const discardedSameRank = discardCounts[card.value] || 0;
+  const opponents = aiOpponentHandCounts(aiIdx);
+  const rank = rankValue(card);
+  let risk = 0;
+
+  // Public-only heuristic: no same-rank card in discard means a hidden 3-of-kind is still possible.
+  if (discardedSameRank === 0) risk += 5;
+  else if (discardedSameRank === 1) risk += 1;
+
+  for (const opponent of opponents) {
+    if (opponent.count === 1) risk += 4;
+    if (opponent.count > 1 && opponent.count <= 3 && rank >= opponent.count) risk += 1;
+  }
+
+  if (card.value === '8') risk += 2;
+  return risk;
+}
+
+function aiPressureScore(aiIdx, card) {
+  const next = nextIdx(aiIdx);
+  const nextCount = players[next]?.hand.length || 0;
+  const opponentCounts = aiOpponentHandCounts(aiIdx).map(({ count }) => count);
+  const maxOpponentCount = opponentCounts.length ? Math.max(...opponentCounts) : 0;
+  const nearBustPressure = Math.max(nextCount, maxOpponentCount) >= MAX_HAND_SIZE - 2 ? 4 : 0;
+
+  if (card.value === '2') return 8 + nextCount + nearBustPressure;
+  if (card.value === '7') return 7 + maxOpponentCount + nearBustPressure;
+  if (card.value === '12') return 6 + nextCount;
+  if (card.value === '11') return 2;
+  return 0;
 }
 
 // ── Win Check ──
@@ -594,7 +892,7 @@ function matchSummaryHtml() {
     .map((entry, order) => `
       <div class="match-row ${order === 0 ? 'match-leader' : ''}">
         <span>${order + 1}. ${escapeHtml(entry.name)}</span>
-        <strong>${scoreText(entry.total)}</strong>
+        <strong>${chipText(entry.total)}</strong>
       </div>
     `)
     .join('');
@@ -628,8 +926,18 @@ function scoreText(score) {
   return score === 0 ? '0' : String(score);
 }
 
+function chipText(score) {
+  const chips = score * chipRate;
+  if (chips > 0) return `+${chips}籌`;
+  return chips === 0 ? '0籌' : `${chips}籌`;
+}
+
+function chipRateText() {
+  return `1分 = ${chipRate}籌`;
+}
+
 function roundResultText(result) {
-  return result.winner ? `贏家 ${scoreText(result.score)}` : scoreText(result.score);
+  return result.winner ? `贏家 ${chipText(result.score)}` : chipText(result.score);
 }
 
 function roundLabel(roundIdx) {
@@ -664,25 +972,67 @@ function finishRound({ winnerIdx, title, detail, scores, revealHtml = '' }) {
 
   const winner = players[winnerIdx];
   const matchSummary = matchComplete ? matchSummaryHtml() : '';
-  const breakdown = players
-    .map((player, idx) =>
-      `${player.name}：本局 ${idx === winnerIdx ? `贏家 ${scoreText(finalScores[idx])}` : scoreText(finalScores[idx])}｜近5局 ${scoreHistory[idx].map(roundResultText).join(', ')}｜總和 ${scoreText(totalScore(idx))}`
-    )
-    .join('\n');
+  const scoreTable = roundScoreTableHtml(finalScores, winnerIdx);
+  const winnerRevealHtml = revealHtml || revealedHandHtml(winnerIdx, '贏家手牌');
 
   document.getElementById('win-message').textContent =
     matchComplete ? 'Match 完結！' : (winnerIdx === PLAYER_IDX ? '🎉 你贏了！' : `${winner.name} 贏了！`);
   document.getElementById('win-details').innerHTML = `
     <div class="win-title">${escapeHtml(title)}</div>
     <div class="win-detail">${escapeHtml(detail)}</div>
-    ${revealHtml}
-    <div class="win-breakdown">${escapeHtml(breakdown)}</div>
+    ${winnerRevealHtml}
+    ${scoreTable}
     ${matchSummary}
   `;
   document.getElementById('restart-btn').textContent = matchComplete ? '再開新 Match' : `下一局（${roundsPlayed() + 1}/${MATCH_ROUNDS}）`;
   document.getElementById('win-screen').classList.remove('hidden');
+  if (matchComplete) showImpact('MATCH WINNER', 'match');
   announceWinner(winner.name);
   showMessage(matchComplete ? `Match 完結：${matchStandings()[0].name} 勝出！` : `${winner.name} 贏！`);
+}
+
+function roundScoreTableHtml(finalScores, winnerIdx) {
+  const rows = players
+    .map((player, idx) => {
+      const recent = scoreHistory[idx].map(roundResultText).join(' / ') || '--';
+      const role = idx === winnerIdx ? '贏家' : (finalScores[idx] < 0 ? '輸家' : '本局 0');
+      return `
+        <tr class="${idx === winnerIdx ? 'score-row-winner' : ''}">
+          <td>${escapeHtml(player.name)}</td>
+          <td>${role}</td>
+          <td>${escapeHtml(scoreReasonText(finalScores[idx], idx === winnerIdx))}</td>
+          <td>${chipText(finalScores[idx])}</td>
+          <td>${chipText(totalScore(idx))}</td>
+          <td>${escapeHtml(recent)}</td>
+        </tr>
+      `;
+    })
+    .join('');
+
+  return `
+    <div class="win-score-table-wrap">
+      <div class="score-table-title">本局籌碼表 <span>${chipRateText()}</span></div>
+      <table class="win-score-table">
+        <thead>
+          <tr>
+            <th>玩家</th>
+            <th>角色</th>
+            <th>原因</th>
+            <th>本局籌碼</th>
+            <th>總籌碼</th>
+            <th>近5局</th>
+          </tr>
+        </thead>
+        <tbody>${rows}</tbody>
+      </table>
+    </div>
+  `;
+}
+
+function scoreReasonText(score, isWinner) {
+  if (isWinner) return '收取所有輸家損失籌碼';
+  if (score < 0) return '按本局勝利條件扣籌碼';
+  return '非主要出沖/懲罰者';
 }
 
 function announceWinner(roundWinnerName) {
@@ -698,9 +1048,11 @@ function announceWinner(roundWinnerName) {
 function revealedHandHtml(playerIdx, title = '贏家手牌') {
   const player = players[playerIdx];
   if (!player) return '';
-  const cards = player.hand
-    .map(card => `<div class="reveal-card ${card.color}">${escapeHtml(cardLabel(card))}</div>`)
-    .join('');
+  const cards = player.hand.length
+    ? player.hand
+      .map(card => `<div class="reveal-card ${card.color}">${escapeHtml(cardLabel(card))}</div>`)
+      .join('')
+    : '<div class="reveal-empty">已出完手牌</div>';
   return `
     <div class="revealed-hand">
       <div class="revealed-title">${escapeHtml(title)}：${escapeHtml(player.name)}</div>
@@ -717,25 +1069,17 @@ function checkChongWin(discarderIdx, playedCard) {
   const discarder = players[discarderIdx];
   const penalty = calculateChongPenalty(discarderIdx, result.winnerIdx);
   const scores = roundScoresForChong(discarderIdx, result.winnerIdx);
-  const finalScores = finalRoundScores(scores, result.winnerIdx);
-  const breakdown = players
-    .map((player, idx) => {
-      if (idx === result.winnerIdx) return `${player.name}：贏家｜本局 ${scoreText(finalScores[idx])}，收取本局負分總和`;
-      if (idx === discarderIdx) return `${player.name}：出沖家｜本局 ${scoreText(finalScores[idx])}（出沖罰分總額）`;
-      return `${player.name}：非出沖玩家｜本局 ${scoreText(finalScores[idx])}`;
-    })
-    .join('\n');
 
   finishRound({
     winnerIdx: result.winnerIdx,
     title: `${discarder.name} 出沖：${cardLabelInline(playedCard)}`,
     detail:
       `${result.reason}\n\n` +
-      `${discarder.name} 承擔出沖罰分：${scoreText(-penalty)}\n本局實際分數如下：\n\n` +
-      breakdown,
+      `${discarder.name} 承擔出沖代價：${chipText(-penalty)}。下方已亮出贏家手牌和本局籌碼表。`,
     revealHtml: revealedHandHtml(result.winnerIdx, '出沖成立時贏家手牌'),
     scores,
   });
+  showImpact('出沖反殺', 'chong');
   showMessage(`${discarder.name} 出沖，${winner.name} 贏！`);
   return true;
 }
@@ -748,25 +1092,17 @@ function checkFourKindChongWin(discarderIdx, playedCard) {
   const winner = players[result.idx];
   const penalty = calculateFourKindChongPenalty(discarderIdx, result.idx);
   const scores = roundScoresForFourKindChong(discarderIdx, result.idx);
-  const finalScores = finalRoundScores(scores, result.idx);
-  const detail = players
-    .map((player, idx) => {
-      if (idx === result.idx) return `${player.name}：4條贏家｜本局 ${scoreText(finalScores[idx])}，收取本局負分總和`;
-      if (idx === discarderIdx) return `${player.name}：4條出沖家｜本局 ${scoreText(finalScores[idx])}（4條出沖罰分總額）`;
-      return `${player.name}：非出沖玩家｜本局 ${scoreText(finalScores[idx])}`;
-    })
-    .join('\n');
 
   finishRound({
     winnerIdx: result.idx,
     title: `${discarder.name} 4條出沖：${cardLabelInline(playedCard)}`,
     detail:
       `${winner.name} 手上 ${FOUR_KIND_MAX_HAND_SIZE} 張或以下，已有 3 張 ${rankLabel(playedCard.value)}，撞中第 4 張。\n\n` +
-      `${discarder.name} 承擔4條出沖罰分：${scoreText(-penalty)}\n本局實際分數如下：\n\n` +
-      detail,
+      `${discarder.name} 承擔4條出沖代價：${chipText(-penalty)}。下方已亮出贏家手牌和本局籌碼表。`,
     revealHtml: revealedHandHtml(result.idx, '4條成立時贏家手牌'),
     scores,
   });
+  showImpact('4條反殺 x4', 'fourkind');
   showMessage(`${discarder.name} 4條出沖，${winner.name} 贏！`);
   return true;
 }
@@ -778,8 +1114,8 @@ function checkNaturalWin(playerIdx, playedCard) {
   const detail = players
     .map((player, idx) =>
       idx === playerIdx
-        ? `${player.name}：順勢出完，不計負分`
-        : `${player.name}：剩 ${player.hand.length} 張 = ${scoreText(scores[idx])} 分`
+        ? `${player.name}：順勢出完，不扣籌碼`
+        : `${player.name}：剩 ${player.hand.length} 張 = ${chipText(scores[idx])}`
     )
     .join('\n');
 
@@ -789,6 +1125,7 @@ function checkNaturalWin(playerIdx, playedCard) {
     detail,
     scores,
   });
+  showImpact('順勢出完', 'win');
   return true;
 }
 
@@ -799,8 +1136,8 @@ function checkSelfDrawWin(playerIdx, previousSingleCard, drawnCard) {
   const detail = players
     .map((player, idx) =>
       idx === playerIdx
-        ? `${player.name}：${cardLabelInline(previousSingleCard)} + ${cardLabelInline(drawnCard)} 自摸，不計負分`
-        : `${player.name}：剩 ${player.hand.length} 張 x2 = ${scoreText(scores[idx])} 分`
+        ? `${player.name}：${cardLabelInline(previousSingleCard)} + ${cardLabelInline(drawnCard)} 自摸，不扣籌碼`
+        : `${player.name}：剩 ${player.hand.length} 張 x2 = ${chipText(scores[idx])}`
     )
     .join('\n');
 
@@ -810,6 +1147,7 @@ function checkSelfDrawWin(playerIdx, previousSingleCard, drawnCard) {
     detail,
     scores,
   });
+  showImpact('自摸勝利', 'win');
   return true;
 }
 
@@ -821,8 +1159,8 @@ function checkSelfDrawFourWin(playerIdx, drawnCard) {
   const detail = players
     .map((p, idx) =>
       idx === playerIdx
-        ? `${p.name}：自摸4條贏家，不扣分，收取其他玩家負分總和`
-        : `${p.name}：剩 ${p.hand.length} 張 x4 = ${scoreText(scores[idx])} 分`
+        ? `${p.name}：自摸4條贏家，不扣籌碼，收取其他玩家損失總和`
+        : `${p.name}：剩 ${p.hand.length} 張 x4 = ${chipText(scores[idx])}`
     )
     .join('\n');
 
@@ -834,6 +1172,7 @@ function checkSelfDrawFourWin(playerIdx, drawnCard) {
       detail,
     scores,
   });
+  showImpact('自摸4條 x4', 'fourkind');
   return true;
 }
 
@@ -845,6 +1184,7 @@ function render() {
   renderColorDisplay();
   renderScoreBoard();
   renderEventLog();
+  renderRiskHint();
 
   document.getElementById('player-count').textContent = `(${players[PLAYER_IDX].hand.length} 張)`;
   document.getElementById('deck-num').textContent = deck.length;
@@ -852,6 +1192,8 @@ function render() {
   document.getElementById('draw-pile-count').textContent = `${deck.length} 張`;
   document.getElementById('draw-btn').disabled =
     !gameActive || !isHumanTurn() || turnLocked || players[PLAYER_IDX].hand.length >= MAX_HAND_SIZE;
+  document.getElementById('concede-btn').disabled =
+    !gameActive || !isHumanTurn() || turnLocked || players[PLAYER_IDX].hand.length < MAX_HAND_SIZE;
   document.getElementById('player-area').classList.toggle('your-turn', gameActive && isHumanTurn() && !turnLocked);
   document.getElementById('turn-indicator').textContent =
     isHumanTurn() ? '你的回合 ⬇' : `${players[currentIdx].name} 的回合`;
@@ -864,7 +1206,7 @@ function render() {
   }
 
   document.getElementById('player-label').innerHTML =
-    `👤 你的手牌 <span id="player-count">(${players[PLAYER_IDX].hand.length} 張)</span>`;
+    `${avatarHtml(PLAYER_IDX, 'player-label-avatar')} <span>你的手牌 <span id="player-count">(${players[PLAYER_IDX].hand.length} 張)</span></span>`;
 }
 
 function renderScoreBoard() {
@@ -878,7 +1220,7 @@ function renderScoreBoard() {
 
     const nameEl = document.createElement('div');
     nameEl.className = 'score-name';
-    nameEl.textContent = name;
+    nameEl.innerHTML = `${avatarHtml(idx, 'score-avatar')}<span>${escapeHtml(name)}</span>`;
 
     const historyEl = document.createElement('div');
     historyEl.className = 'score-history';
@@ -892,14 +1234,65 @@ function renderScoreBoard() {
 
     const totalEl = document.createElement('div');
     totalEl.className = 'score-total';
-    const pending = pendingRoundScores[idx] ? `｜本局 ${scoreText(pendingRoundScores[idx])}` : '';
-    totalEl.textContent = `總和：${scoreText(totalScore(idx))}${pending}`;
+    const pending = pendingRoundScores[idx] ? `｜本局 ${chipText(pendingRoundScores[idx])}` : '';
+    totalEl.textContent = `籌碼：${chipText(totalScore(idx))}${pending}`;
 
     card.appendChild(nameEl);
     card.appendChild(historyEl);
     card.appendChild(totalEl);
     el.appendChild(card);
   });
+}
+
+function renderRiskHint() {
+  const el = document.getElementById('risk-hint');
+  if (!el) return;
+  if (!gameActive || !isHumanTurn() || turnLocked) {
+    el.classList.add('hidden');
+    el.textContent = '';
+    return;
+  }
+
+  const hints = publicRiskHints();
+  if (!hints.length) {
+    el.classList.add('hidden');
+    el.textContent = '';
+    return;
+  }
+
+  el.textContent = hints.join('　|　');
+  el.classList.remove('hidden');
+}
+
+function publicRiskHints() {
+  const hints = [];
+  const activeOpponents = players
+    .map((player, idx) => ({ player, idx }))
+    .filter(({ player, idx }) => idx !== PLAYER_IDX && player.active);
+
+  if (activeOpponents.some(({ player }) => player.hand.length === 1)) {
+    hints.push('同點出沖風險：有人只剩 1 張');
+  }
+
+  if (activeOpponents.some(({ player }) => player.hand.length <= 3)) {
+    hints.push('總和出沖風險：有人手牌很少');
+  }
+
+  if (activeOpponents.some(({ player }) => player.hand.length <= FOUR_KIND_MAX_HAND_SIZE)) {
+    const discardCounts = publicDiscardRankCounts();
+    const scarceRanks = RANKS.filter(rank => (discardCounts[rank] ?? 0) <= 1);
+    if (scarceRanks.length >= 4) hints.push('4條風險：仍有多個點數未公開');
+  }
+
+  if (activeOpponents.some(({ player }) => player.hand.length >= MAX_HAND_SIZE - 2)) {
+    hints.push('爆煲機會：有人接近 9 張');
+  }
+
+  if (players[PLAYER_IDX].hand.length >= MAX_HAND_SIZE - 1) {
+    hints.push('自己爆煲危險：留意逃生牌');
+  }
+
+  return hints.slice(0, 3);
 }
 
 function renderPlayerHand() {
@@ -930,7 +1323,9 @@ function renderAiHands() {
     const aiEl = document.getElementById(`ai-${i}`);
     const handEl = aiEl.querySelector('.ai-hand');
     const countEl = aiEl.querySelector('.ai-card-count');
-    aiEl.querySelector('.ai-name').textContent = p.active ? p.name : `${p.name}（爆煲）`;
+    const personality = AI_PERSONALITIES[i + 1] ? `｜${AI_PERSONALITIES[i + 1]}` : '';
+    const displayName = p.active ? `${p.name}${personality}` : `${p.name}（爆煲）`;
+    aiEl.querySelector('.ai-name').innerHTML = `${avatarHtml(i + 1, 'ai-avatar')}<span>${escapeHtml(displayName)}</span>`;
     aiEl.classList.toggle('inactive', !p.active);
     handEl.innerHTML = '';
     countEl.textContent = p.hand.length + ' 張';
@@ -1111,6 +1506,77 @@ function speakPlayedCard(playerIdx, card, options = {}) {
   speakCantonese(playedCardSpeech(playerIdx, card, options));
 }
 
+function ensureAudioContext() {
+  const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+  if (!AudioContextClass) return null;
+  if (!audioCtx) audioCtx = new AudioContextClass();
+  if (audioCtx.state === 'suspended') audioCtx.resume();
+  return audioCtx;
+}
+
+function playTone(ctx, start, duration, frequency, type, gainValue) {
+  const osc = ctx.createOscillator();
+  const gain = ctx.createGain();
+  osc.type = type;
+  osc.frequency.setValueAtTime(frequency, start);
+  gain.gain.setValueAtTime(0.0001, start);
+  gain.gain.exponentialRampToValueAtTime(gainValue, start + 0.015);
+  gain.gain.exponentialRampToValueAtTime(0.0001, start + duration);
+  osc.connect(gain);
+  gain.connect(ctx.destination);
+  osc.start(start);
+  osc.stop(start + duration + 0.02);
+}
+
+function playSfx(kind) {
+  const ctx = ensureAudioContext();
+  if (!ctx) return;
+  const now = ctx.currentTime;
+
+  if (kind === 'draw' || kind === 'draw-call') {
+    playTone(ctx, now, 0.08, 180, 'triangle', 0.035);
+    playTone(ctx, now + 0.04, 0.07, 250, 'sine', 0.025);
+    return;
+  }
+
+  if (kind === 'play') {
+    playTone(ctx, now, 0.055, 520, 'square', 0.025);
+    playTone(ctx, now + 0.035, 0.06, 760, 'triangle', 0.018);
+    return;
+  }
+
+  if (kind === 'danger') {
+    playTone(ctx, now, 0.14, 120, 'sawtooth', 0.055);
+    playTone(ctx, now + 0.09, 0.16, 86, 'square', 0.045);
+    return;
+  }
+
+  if (kind === 'fourkind' || kind === 'chong') {
+    playTone(ctx, now, 0.09, 220, 'sawtooth', 0.05);
+    playTone(ctx, now + 0.08, 0.11, 440, 'square', 0.045);
+    playTone(ctx, now + 0.18, 0.18, 880, 'triangle', 0.04);
+    return;
+  }
+
+  if (kind === 'win' || kind === 'match' || kind === 'start') {
+    [330, 495, 660, 990].forEach((freq, idx) => {
+      playTone(ctx, now + idx * 0.08, 0.13, freq, 'triangle', 0.035);
+    });
+    return;
+  }
+
+  playTone(ctx, now, 0.08, 360, 'sine', 0.025);
+}
+
+function triggerScreenShake(strong = false) {
+  document.body.classList.remove('screen-shake', 'screen-shake-strong');
+  void document.body.offsetWidth;
+  document.body.classList.add(strong ? 'screen-shake-strong' : 'screen-shake');
+  setTimeout(() => {
+    document.body.classList.remove('screen-shake', 'screen-shake-strong');
+  }, strong ? 620 : 420);
+}
+
 let impactTimer;
 function showImpact(text, type = 'function') {
   if (!text) return;
@@ -1125,6 +1591,10 @@ function showImpact(text, type = 'function') {
   el.textContent = text;
   el.className = `impact-${type}`;
   el.classList.remove('hidden');
+  playSfx(type);
+  if (['danger', 'chong', 'fourkind', 'match'].includes(type)) {
+    triggerScreenShake(type === 'fourkind' || type === 'match');
+  }
   clearTimeout(impactTimer);
   impactTimer = setTimeout(() => el.classList.add('hidden'), 1400);
 }
@@ -1166,15 +1636,25 @@ document.getElementById('menu-restart-btn').addEventListener('click', () => {
 });
 document.getElementById('draw-btn').addEventListener('click', onPlayerDraw);
 document.getElementById('draw-pile').addEventListener('click', onPlayerDraw);
+document.getElementById('concede-btn').addEventListener('click', onPlayerConcede);
+document.getElementById('avatar-picker').addEventListener('click', (event) => {
+  const button = event.target.closest('[data-avatar-idx]');
+  if (!button) return;
+  chooseAvatar(Number(button.dataset.avatarIdx));
+});
 document.getElementById('rules-btn').addEventListener('click', openRules);
 document.getElementById('game-rules-btn').addEventListener('click', openRules);
 document.getElementById('rules-close-btn').addEventListener('click', closeRules);
+document.getElementById('tutorial-next-btn').addEventListener('click', showNextTutorialTip);
+document.getElementById('tutorial-close-btn').addEventListener('click', dismissTutorialForRound);
 document.getElementById('rules-modal').addEventListener('click', (event) => {
   if (event.target.id === 'rules-modal') closeRules();
 });
 document.querySelectorAll('.color-btn').forEach(btn => {
   btn.addEventListener('click', () => onColorPick(btn.dataset.color));
 });
+
+renderAvatarPicker();
 
 function openRules() {
   document.getElementById('rules-modal').classList.remove('hidden');

@@ -15,11 +15,21 @@
       <p class="subtitle">1 位玩家 vs 3 個 AI</p>
       <button id="rename-toggle-btn" class="secondary-btn">改 AI 名</button>
       <button id="rules-btn" class="secondary-btn">玩法</button>
-      <div id="name-editor" class="hidden">
-        <label>AI 1 <input id="ai-name-1" maxlength="12" value="AI 1"></label>
-        <label>AI 2 <input id="ai-name-2" maxlength="12" value="AI 2"></label>
-        <label>AI 3 <input id="ai-name-3" maxlength="12" value="AI 3"></label>
+      <div class="chip-setting">
+        <label for="chip-rate">籌碼倍率</label>
+        <select id="chip-rate">
+          <option value="5">1 分 = 5 籌</option>
+          <option value="10" selected>1 分 = 10 籌</option>
+          <option value="25">1 分 = 25 籌</option>
+          <option value="50">1 分 = 50 籌</option>
+        </select>
       </div>
+      <div id="name-editor" class="hidden">
+        <label>AI 1 <input id="ai-name-1" maxlength="12" value="Andy"></label>
+        <label>AI 2 <input id="ai-name-2" maxlength="12" value="Edwin"></label>
+        <label>AI 3 <input id="ai-name-3" maxlength="12" value="Jason"></label>
+      </div>
+      <div id="avatar-picker" aria-label="選擇玩家人像"></div>
       <button id="start-btn">開始遊戲</button>
     </div>
 
@@ -44,21 +54,21 @@
       <div id="ai-area">
         <div class="ai-player" id="ai-0">
           <div class="ai-header">
-            <span class="ai-name">🤖 AI 1</span>
+            <span class="ai-name">Andy</span>
             <span class="ai-card-count">7</span>
           </div>
           <div class="ai-hand"></div>
         </div>
         <div class="ai-player" id="ai-1">
           <div class="ai-header">
-            <span class="ai-name">🤖 AI 2</span>
+            <span class="ai-name">Edwin</span>
             <span class="ai-card-count">7</span>
           </div>
           <div class="ai-hand"></div>
         </div>
         <div class="ai-player" id="ai-2">
           <div class="ai-header">
-            <span class="ai-name">🤖 AI 3</span>
+            <span class="ai-name">Jason</span>
             <span class="ai-card-count">7</span>
           </div>
           <div class="ai-hand"></div>
@@ -93,6 +103,12 @@
 
       <!-- Message -->
       <div id="message-bar" class="hidden"></div>
+      <div id="tutorial-tip" class="hidden" role="status" aria-live="polite">
+        <strong id="tutorial-tip-title"></strong>
+        <span id="tutorial-tip-body"></span>
+        <button id="tutorial-next-btn" class="secondary-btn" type="button">下一則</button>
+        <button id="tutorial-close-btn" class="secondary-btn" type="button">關閉本局提示</button>
+      </div>
 
       <!-- Player -->
       <div id="player-area">
@@ -100,7 +116,9 @@
         <div id="player-hand"></div>
         <div id="action-buttons">
           <button id="draw-btn">📥 摸牌</button>
+          <button id="concede-btn" class="danger-btn">棄牌認輸</button>
         </div>
+        <div id="risk-hint" class="hidden"></div>
       </div>
     </div>
 
@@ -151,7 +169,7 @@
               </div>
               <div class="rule-arrow">←</div>
               <div class="mini-card diamond danger">9<br>♦</div>
-              <strong>x4 罰分</strong>
+              <strong>x4 扣籌</strong>
             </div>
           </div>
           <div class="rule-panel rule-panel-priority">
@@ -210,14 +228,14 @@
             <p>可順勢出完、自摸、出沖、4條出沖、自摸4條。4條條件是手牌 6 張或以下。</p>
           </section>
           <section>
-            <h3>分數</h3>
-            <p>輸家記負分，贏家取得所有輸家負分總和。9 張無牌可出會爆煲，本局先記 -10。</p>
+            <h3>籌碼</h3>
+            <p>輸家扣籌碼，贏家取得所有輸家損失總和。9 張無牌可出會爆煲，本局先扣 -10 分對應籌碼。</p>
           </section>
         </div>
       </div>
     </div>
 
   </div>
-  <script src="game.js?v=13"></script>
+  <script src="game.js?v=16"></script>
 </body>
 </html>
